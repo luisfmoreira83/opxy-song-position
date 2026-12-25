@@ -1,0 +1,522 @@
+diff --git a/builder/core.mjs b/builder/core.mjs
+index c5fe99b..a169e9a 100644
+--- a/builder/core.mjs
++++ b/builder/core.mjs
+@@ -11,7 +11,7 @@ export const selectArtwork = Graphics.selectArtwork;
+ // The init preset's authored settings, shared with tooling.adapters.default_preset
+ // (write_builder inlines this same file's content for the offline export).
+ import DEFAULT_PRESET_TEMPLATE from '../tooling/default_preset.json' with { type: 'json' };
+-export const PROFILE_SHA256 = '753ee24b9d492ec3a70d3712d5f0f773e0a74e39f7dc88cb695018539d48126e';
++export const PROFILE_SHA256 = '47c291f73cd3b0fc2136149611050a6c2c75d38a46b00f572a5840e86f5457c6';
+ export function requireThat(ok, message) { if (!ok) throw new Error(message); }
+ const check = requireThat;
+ const utf8 = new TextEncoder();
+diff --git a/docs/abi-1.2.1.md b/docs/abi-1.2.1.md
+index 23b1a24..ab7cafa 100644
+--- a/docs/abi-1.2.1.md
++++ b/docs/abi-1.2.1.md
+@@ -3437,6 +3437,16 @@ decodes them with constant tables (no division) and passes the machine sixteen
+ words. In a profiling build's control sweep the eight controls come from the
+ sweep and the row still from the track.
+ 
++## Frame event
++
++`8d5214d2` (`02e34fee`), stock's per-frame timer call (`8d57f170`) after its loop over the screens
++(`8d5213f4`), goes to `extension_frame.cpp`: the timer first, then the extensions' `frame`. The drawing
++buffer is at `86c05cd8`: 480 columns from the right, 512 bytes each, 16-bit pixels. The page shown is
++`84039230`, the one over it `84039234` (81 for none). The bar (`song_position.hpp`) comes from the
++sequencer `86bd0064` (+4 ticks in the scene; the count runs on while stopped, so it is read only with
++a play flag, `860c9b39` or `860c9b3a`, set), the song's playing place `860c9b44`, bar ticks `8d5aadac`,
++and each scene's length as stock's `11a0a740` measures it.
++
+ ## Master-processor capability
+ 
+ The conditional `master_filter` service redirects these stock 1.2.1 sites (the
+diff --git a/docs/extensions.md b/docs/extensions.md
+index 3954ea7..01493a9 100644
+--- a/docs/extensions.md
++++ b/docs/extensions.md
+@@ -98,6 +98,7 @@ only for the callback. The SDK does not sandbox native code.
+ | `queued_control` | A queued key (not keyboard keys 26–49) after stock handled it or the SDK consumed a registered chord, with a microsecond time. `accepted`: stock took it as input, or the chord was accepted; `unmodified`: no other key or Shift held. `modifier` is the chord's modifier key, otherwise `keys::none`. Key numbers are in `keys` | Key queue |
+ | `motion` | Three signed stock motion channels and a monotonic microsecond time, plus live input-monitor status and scoped actions; once after each stock controller update, playing or stopped | Existing controller update |
+ | `usb_host_ready` | Once, while the stock USB host stack starts and before any device is enumerated: add USB host class drivers to the `Registry` ([USB host drivers](#usb-host-drivers)). Not on the controller path | Host stack start |
++| `frame` | A finished screen before it is shown, to draw over: its pixels, stock's page numbers, the scene, the bar playing of the song's (or the scene's) and whether it plays. After stock's drawing, not on the controller path | End of stock's loop over its screens |
+ 
+ Project and pattern IDs are opaque equality tokens. Lengths use pattern ticks;
+ scale 1 has 480 ticks per step. Stock's pickup gives negative positions near
+diff --git a/profiles/opxy-1.2.1.json b/profiles/opxy-1.2.1.json
+index 52af9e8..7e74c03 100644
+--- a/profiles/opxy-1.2.1.json
++++ b/profiles/opxy-1.2.1.json
+@@ -2362,6 +2362,20 @@
+         "selected_note_off"
+       ]
+     },
++    {
++      "kind": "hook",
++      "name": "End of the frame's screens: extensions draw over them",
++      "address": "0x8d5214d2",
++      "file_offset": "0x15872e",
++      "length": 4,
++      "before": "02e34fee",
++      "symbol": "sdk_frame_drawn",
++      "call": true,
++      "service": "extensions",
++      "events": [
++        "frame"
++      ]
++    },
+     {
+       "kind": "hook",
+       "address": "0x8d59819c",
+diff --git a/profiles/toolchains.json b/profiles/toolchains.json
+index 6471d61..cb9e446 100644
+--- a/profiles/toolchains.json
++++ b/profiles/toolchains.json
+@@ -55,7 +55,8 @@
+         "libexec/gcc/bfin-elf/8.0.0/cc1plus": "3ec377baab54b880111b78be2da4e3ff7d4397eb5f1f54b1a3bedae1043f43c0",
+         "lib/gcc/bfin-elf/8.0.0/include/stddef.h": "1ec68deac2c5c0f846949de67d8266c02964132fa216165ea2ec4e70c8fcb930",
+         "lib/gcc/bfin-elf/8.0.0/include/stdint.h": "86a7914ab7d6a18465a6fb9a7b54f945cad604fdbf3ca0d10e4e0254e0037911",
+-        "lib/gcc/bfin-elf/8.0.0/include/stdint-gcc.h": "9f91de7f8568e02ddcf7b2eefca31ec0d5dda9f1842570d7500b8314fe19625c"
++        "lib/gcc/bfin-elf/8.0.0/include/stdint-gcc.h": "9f91de7f8568e02ddcf7b2eefca31ec0d5dda9f1842570d7500b8314fe19625c",
++        "lib/gcc/bfin-elf/8.0.0/libgcc.a": "e1cfd0b472d51feea70123c999473c28d41dd03a0f54359dea8a742e3fbe2a2b"
+       }
+     },
+     "linux-x86_64": {
+diff --git a/sdk/include/opxy/extension.hpp b/sdk/include/opxy/extension.hpp
+index 425fa1b..e509a5d 100644
+--- a/sdk/include/opxy/extension.hpp
++++ b/sdk/include/opxy/extension.hpp
+@@ -30,6 +30,17 @@ struct NoteOff { u32 track, pitch; };
+ // Releases carry velocity 0. This is not a sequencer or voice-start event.
+ struct InputActivity { u32 track, pitch, velocity; bool pressed; };
+ struct Tick { u32 delta_q8; bool discontinuity; };
++// A finished screen, before it is shown, and where the playhead is. `page` is stock's number of the
++// screen, `overlay` that of the one drawn over it, or no_page. `bar` counts from 1 in the song while
++// one is active, else in the scene; stopped, it is the bar where playing starts. `scene` counts from 0.
++struct Frame {
++    static const u32 width = 480, height = 220, no_page = 81;
++    u32 page, overlay;
++    u32 scene, bar, bars;
++    bool playing;
++    unsigned short* pixels;  // 16-bit colour (red 5, green 6, blue 5), by column from the right
++    unsigned short& pixel(u32 x, u32 y) const { return pixels[(width - 1 - x) * 256 + y]; }
++};
+ using Time = __UINT64_TYPE__;
+ // Key numbers as stock reports them in queued controls.
+ namespace keys {
+@@ -87,6 +98,7 @@ using OnInputActivity = void (*)();
+ using OnInputActivityDetails = void (*)(const InputActivity&);
+ using OnQueuedControl = void (*)(const Context&, const Control&, const Actions&);
+ using OnUsbHostReady = usb::OnUsbHostReady;
++using OnFrame = void (*)(const Frame&);
+ 
+ // One callback per event, named for what it delivers. Each event lists its
+ // firmware sites in the profile ("events"); docs/extensions.md says how to
+@@ -122,42 +134,48 @@ struct Hooks {
+     // Unlike the others this event is not on the controller path, and its
+     // drivers' probe and remove run on the host stack's task.
+     OnUsbHostReady usb_host_ready;
++    // Every frame, after stock drew its screens: draw over them. Not on the controller path, but
++    // on the same thread; keep it short.
++    OnFrame frame;
+ 
+     constexpr Hooks() : Hooks(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) {}
+     // Every callback in order; prefer the with_ builders below.
+     constexpr Hooks(OnContext a, OnRecordableNoteOn b, OnSelectedNoteOff c, OnRecordingTick d,
+                     OnInputActivity e, OnQueuedControl f, OnUsbHostReady g,
+-                    OnInputActivityDetails h = nullptr)
++                    OnInputActivityDetails h = nullptr, OnFrame i = nullptr)
+         : context(a), recordable_note_on(b), selected_note_off(c), recording_tick(d),
+-          input_activity(e), input_activity_details(h), queued_control(f), usb_host_ready(g) {}
++          input_activity(e), input_activity_details(h), queued_control(f), usb_host_ready(g), frame(i) {}
+ 
+     constexpr Hooks with_context(OnContext f) const {
+-        return Hooks(f, recordable_note_on, selected_note_off, recording_tick, input_activity, queued_control, usb_host_ready, input_activity_details);
++        return Hooks(f, recordable_note_on, selected_note_off, recording_tick, input_activity, queued_control, usb_host_ready, input_activity_details, frame);
+     }
+     constexpr Hooks with_recordable_note_on(OnRecordableNoteOn f) const {
+-        return Hooks(context, f, selected_note_off, recording_tick, input_activity, queued_control, usb_host_ready, input_activity_details);
++        return Hooks(context, f, selected_note_off, recording_tick, input_activity, queued_control, usb_host_ready, input_activity_details, frame);
+     }
+     constexpr Hooks with_selected_note_off(OnSelectedNoteOff f) const {
+-        return Hooks(context, recordable_note_on, f, recording_tick, input_activity, queued_control, usb_host_ready, input_activity_details);
++        return Hooks(context, recordable_note_on, f, recording_tick, input_activity, queued_control, usb_host_ready, input_activity_details, frame);
+     }
+     constexpr Hooks with_recording_tick(OnRecordingTick f) const {
+-        return Hooks(context, recordable_note_on, selected_note_off, f, input_activity, queued_control, usb_host_ready, input_activity_details);
++        return Hooks(context, recordable_note_on, selected_note_off, f, input_activity, queued_control, usb_host_ready, input_activity_details, frame);
+     }
+     constexpr Hooks with_input_activity(OnInputActivity f) const {
+-        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, f, queued_control, usb_host_ready, input_activity_details);
++        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, f, queued_control, usb_host_ready, input_activity_details, frame);
+     }
+     constexpr Hooks with_input_activity(OnInputActivityDetails f) const {
+-        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, input_activity, queued_control, usb_host_ready, f);
++        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, input_activity, queued_control, usb_host_ready, f, frame);
+     }
+     // Preserve clearing this event without choosing a callback signature.
+     constexpr Hooks with_input_activity(decltype(nullptr)) const {
+-        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, nullptr, queued_control, usb_host_ready, nullptr);
++        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, nullptr, queued_control, usb_host_ready, nullptr, frame);
+     }
+     constexpr Hooks with_queued_control(OnQueuedControl f) const {
+-        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, input_activity, f, usb_host_ready, input_activity_details);
++        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, input_activity, f, usb_host_ready, input_activity_details, frame);
+     }
+     constexpr Hooks with_usb_host_ready(OnUsbHostReady f) const {
+-        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, input_activity, queued_control, f, input_activity_details);
++        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, input_activity, queued_control, f, input_activity_details, frame);
++    }
++    constexpr Hooks with_frame(OnFrame f) const {
++        return Hooks(context, recordable_note_on, selected_note_off, recording_tick, input_activity, queued_control, usb_host_ready, input_activity_details, f);
+     }
+ };
+ 
+diff --git a/sdk/platform/opxy-1.2.1/extension_frame.cpp b/sdk/platform/opxy-1.2.1/extension_frame.cpp
+new file mode 100644
+index 0000000..91c7a80
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/extension_frame.cpp
+@@ -0,0 +1,57 @@
++// The `frame` event (OS 1.2.1): stock's loop over its screens (8d5213f4) has drawn them all into the
++// drawing buffer and calls its per-frame timer; extensions draw after it, before the frame is shown.
++#include "opxy/extension.hpp"
++#include "../extension_runtime.hpp"
++#include "song_position.hpp"
++#include "stock.hpp"
++
++extern "C" void sdk_frame_drawn(opxy::u32 now, opxy::u32 before) __asm__("sdk_frame_drawn");
++
++namespace opxy { namespace platform {
++namespace {
++const u32 kPage = 0x84039230;     // the page shown; +4 the one over it
++const u32 kProject = 0x840a0524;  // the active project; +0x14 counts its replacements
++const u32 kPixels = 0x86c05cd8;   // stock's drawing buffer
++const u32 kPlayFlags = 0x860c9b39;  // two bytes, either set while playing; the tick count runs on without them
++const u32 kSpanFrames = 8;
++u32 word(u32 address) { return *at<const volatile u32>(address); }
++
++song_position::Span span;
++u32 span_key[3], span_age;
++// The song's length is read again a few times a second, and at once when its place, scene or project changes.
++song_position::Position position(const u8* project, bool playing) {
++    const song_position::Reader reader = {project, reinterpret_cast<const song_position::Scale*>(at<const u8>(0x840a9ec0)),
++                                          stock<u32()>(0x8d5aadac)(), stock<u32(u32)>(0x8d5aadd4)};
++    const u32 place = word(0x860c9b44);
++    const u32 key[3] = {word(kProject), word(kProject + 0x14), project[6] | static_cast<u32>(project[7]) << 8 | place << 16};
++    if (!span_age || key[0] != span_key[0] || key[1] != span_key[1] || key[2] != span_key[2]) {
++        span = reader.span(place);
++        span_age = kSpanFrames;
++        for (u32 i = 0; i < 3; ++i) span_key[i] = key[i];
++    }
++    --span_age;
++    return reader.at(span, playing ? word(0x86bd0068) : 0);
++}
++void frame_drawn() {
++    const u32 project = word(kProject), pixels = word(kPixels), page = word(kPage);
++    if (!project || !pixels || page >= extensions::Frame::no_page) return;
++    u32 count = 0;
++    const ExtensionEntry* list = extension_collection(count);
++    bool asked = false;
++    for (u32 i = 0; list && i < count && i < 16; ++i) asked = asked || (list[i].hooks && list[i].hooks->frame);
++    if (!asked) return;
++    const u8* const bytes = at<const u8>(project);
++    const volatile u8* const flags = at<const volatile u8>(kPlayFlags);
++    const bool playing = flags[0] || flags[1];
++    const song_position::Position p = position(bytes, playing);
++    const extensions::Frame frame = {page, word(kPage + 4), bytes[6], p.bar, p.bars, playing, at<unsigned short>(pixels)};
++    for (u32 i = 0; i < count && i < 16; ++i)
++        if (list[i].hooks && list[i].hooks->frame) list[i].hooks->frame(frame);
++}
++}
++}}
++
++void sdk_frame_drawn(opxy::u32 now, opxy::u32 before) {
++    opxy::platform::stock<void(opxy::u32, opxy::u32)>(0x8d57f170)(now, before);
++    opxy::platform::frame_drawn();
++}
+diff --git a/sdk/platform/opxy-1.2.1/song_position.hpp b/sdk/platform/opxy-1.2.1/song_position.hpp
+new file mode 100644
+index 0000000..0a49dc0
+--- /dev/null
++++ b/sdk/platform/opxy-1.2.1/song_position.hpp
+@@ -0,0 +1,71 @@
++// Where the playhead is, in bars: in the song while one is active and its scene is the current
++// one, else in the scene. Reads stock's project and sequencer only, so the host tests it.
++#pragma once
++#include <opxy/types.hpp>
++
++namespace song_position {
++using opxy::u8;
++using opxy::u32;
++const u32 kScenes = 0x98, kSceneBytes = 33, kTracks = 16;         // patterns, then a flag, a byte each per track
++const u32 kPatterns = 0xd7c, kTrackBytes = 0x53f44, kPatternBytes = 0x53f4;
++const u32 kPatternCount = kTrackBytes - 4;                        // a track's own, after its patterns
++const u32 kSongs = 0x5401bc, kSongBytes = 104, kSongScenes = 96;  // scene bytes, then their count
++const u32 kSongCount = 14, kSceneCount = (kPatterns - kScenes) / kSceneBytes;
++const u32 kOff = 2, kStep = 480, kEmpty = 7680;                   // the flag, and ticks
++
++struct Scale { u32 speed, per; };                                 // x3 is {3, 1}, a third {1, 3}
++const u32 kScales = 16;
++struct Position { u32 bar, bars; };                               // from 1; bars 0 for none
++struct Span { u32 before, total; };
++
++struct Reader {
++    const u8* project;
++    const Scale* scales;  // stock's step lengths by a pattern's scale, 840a9ec0
++    u32 bar_ticks;
++    u32 (*whole)(u32);    // stock's rounding of a scene to its bars (8d5aadd4), for length mode 2
++
++    static u32 load(const u8* p) { return *reinterpret_cast<const u32 __attribute__((may_alias))*>(p); }
++    // A scene's length in ticks, as stock's 11a0a740: its longest pattern that is on, or in mode 1 its shortest.
++    u32 scene(u32 index) const {
++        if (index >= kSceneCount) return 0;
++        const u32 mode = project[8] & 7;
++        const u8* scene = project + kScenes + index * kSceneBytes;
++        u32 length = 0;
++        for (u32 t = 0; t < kTracks; ++t) {
++            if (scene[kTracks + t] == kOff) continue;
++            const u8* track = project + kPatterns + t * kTrackBytes;
++            if (scene[t] >= load(track + kPatternCount)) continue;
++            const u8* pattern = track + scene[t] * kPatternBytes;
++            if (pattern[8] >= kScales || !scales[pattern[8]].speed) continue;
++            const u32 ticks = pattern[0] * kStep * scales[pattern[8]].per / scales[pattern[8]].speed;
++            if (!length || (mode == 1 ? ticks < length : ticks > length)) length = ticks;
++        }
++        if (!length) length = kEmpty;
++        return mode == 2 ? whole(length) : length;
++    }
++    // The current scene's start and the whole's length, in ticks: of the song at `place`, else of the scene.
++    Span span(u32 place) const {
++        const u32 current = project[6], song = project[7];
++        u32 before = 0, total = 0;
++        if (song < kSongCount) {  // else bit 4: no song
++            const u8* scenes = project + kSongs + song * kSongBytes;
++            const u32 count = load(scenes + kSongScenes);
++            if (count && count <= kSongScenes && place < count && scenes[place] == current)
++                for (u32 i = 0; i < count; ++i) {
++                    if (i == place) before = total;
++                    total += scene(scenes[i]);
++                }
++        }
++        if (!total) total = scene(current);
++        return {before, total};
++    }
++    // `ticks` into the current scene. Stock's count runs on while stopped, and starts from 0 on
++    // play, so callers pass 0 when stopped: the bar where playing would start.
++    Position at(const Span& s, u32 ticks) const {
++        if (!bar_ticks) return {0, 0};
++        const u32 bars = (s.total + bar_ticks - 1) / bar_ticks, bar = (s.before + ticks) / bar_ticks + 1;
++        return {bar < bars ? bar : bars, bars};
++    }
++    Position read(u32 ticks, u32 place) const { return at(span(place), ticks); }
++};
++}  // namespace song_position
+diff --git a/tests/fixtures/extension_frame.cpp b/tests/fixtures/extension_frame.cpp
+new file mode 100644
+index 0000000..15c446b
+--- /dev/null
++++ b/tests/fixtures/extension_frame.cpp
+@@ -0,0 +1,94 @@
++// The `frame` event (extension_frame.cpp) over stock's words and calls: what extensions get, and when.
++#include <cstdio>
++#include <cstdlib>
++#include <extension_frame.cpp>
++using namespace opxy;
++using namespace opxy::platform;
++
++namespace {
++u32 words[6] = {0x85000000u, 0, 0, 0, 0, 0}, buffer = 1, pages[2] = {47, 81}, sequencer[2], place, timers, asked, seen_timers;
++u8 playing[2] = {1, 0};
++alignas(8) unsigned char project[0x541000];
++unsigned short pixels[480 * 256];
++const u32 scales[32] = {3, 1, 2, 1, 4, 3, 1, 1, 3, 4, 1, 2, 1, 3, 1, 4, 1, 5, 1, 6, 1, 7, 1, 8, 1, 9, 1, 12, 1, 16, 1, 32};
++u32 stock_bar() { return 7680; }
++u32 stock_whole_bars(u32 ticks) { return ticks < 7680 ? 7680 : ticks / 7680 * 7680; }
++void stock_timer(u32, u32) { ++timers; }
++extensions::Frame got;
++void frame(const extensions::Frame& f) { got = f; ++asked; seen_timers = timers; f.pixel(0, 0) = 7; }
++extern constexpr extensions::Hooks hooks = extensions::Hooks().with_frame(frame);
++extern constexpr extensions::Hooks none = extensions::Hooks();
++ExtensionEntry entries[2] = {};
++u32 count = 2;
++int failures;
++void check(bool ok, int line) { if (!ok) { std::printf("line %d\n", line); ++failures; } }
++#define CHECK(x) check(x, __LINE__)
++}
++namespace opxy { namespace platform {
++const ExtensionEntry* extension_collection(u32& n) { n = count; return entries; }
++Address host_stock_address(Address a) {
++    if (a >= 0x840a0524 && a < 0x840a053c) return reinterpret_cast<Address>(words) + (a - 0x840a0524);
++    switch (a) {
++    case 0x84039230: return reinterpret_cast<Address>(&pages[0]);
++    case 0x84039234: return reinterpret_cast<Address>(&pages[1]);
++    case 0x840a9ec0: return reinterpret_cast<Address>(scales);
++    case 0x8d5aadac: return reinterpret_cast<Address>(&stock_bar);
++    case 0x8d5aadd4: return reinterpret_cast<Address>(&stock_whole_bars);
++    case 0x8d57f170: return reinterpret_cast<Address>(&stock_timer);
++    case 0x86bd0068: return reinterpret_cast<Address>(&sequencer[1]);
++    case 0x860c9b44: return reinterpret_cast<Address>(&place);
++    case 0x860c9b39: return reinterpret_cast<Address>(playing);
++    case 0x86c05cd8: return reinterpret_cast<Address>(&buffer);
++    case 0x85000000: return reinterpret_cast<Address>(project);  // the addresses those words hold
++    case 1: return reinterpret_cast<Address>(pixels);
++    }
++    std::printf("unmapped %lx\n", static_cast<unsigned long>(a)); std::fflush(stdout); std::abort();
++}
++}}
++int main() {
++    unsigned char* const p = project;
++    entries[0].hooks = &none, entries[1].hooks = &hooks;
++    // Scene 0: 16 steps on track 1, 64 on track 2, 128 on track 3 but off. Scene 1: 16 at half speed.
++    // Scene 2: a bar and a half. Scene 3: every track off.
++    const auto pattern = [p](u32 track, u32 index, u8 steps, u8 scale) {
++        unsigned char* at = p + 0xd7c + track * 0x53f44;
++        at[index * 0x53f4] = steps, at[index * 0x53f4 + 8] = scale;
++        *reinterpret_cast<u32*>(at + 0x53f40) = 3;
++    };
++    const auto use = [p](u32 scene, u32 track, u8 index, u8 flag) { p[0x98 + scene * 33 + track] = index, p[0x98 + scene * 33 + 16 + track] = flag; };
++    for (u32 s = 0; s < 7; ++s) for (u32 t = 0; t < 16; ++t) use(s, t, 0, 2);
++    pattern(0, 0, 16, 3), pattern(1, 0, 64, 3), pattern(2, 0, 128, 3), pattern(0, 1, 16, 5), pattern(0, 2, 24, 3);
++    use(0, 0, 0, 0), use(0, 1, 0, 1), use(1, 0, 1, 0), use(2, 0, 2, 0);
++    const auto is = [&](u32 ticks, u32 at, u32 bar, u32 bars) {
++        sequencer[1] = ticks, place = at; asked = 0; sdk_frame_drawn(1, 2);
++        return asked == 1 && got.bar == bar && got.bars == bars && got.scene == p[6];
++    };
++    // No song: the scene alone, its last tick still in its last bar.
++    p[6] = 0, p[7] = 16;
++    CHECK(is(0, 0, 1, 4) && is(7680, 0, 2, 4) && is(4 * 7680 - 1, 0, 4, 4) && is(4 * 7680, 0, 4, 4));
++    CHECK(got.page == 47 && got.overlay == 81 && got.playing && got.pixels == pixels && pixels[479 * 256] == 7);
++    CHECK(timers == 4 && seen_timers == 4);  // stock's timer first, once a frame
++    // Song 2: scenes 0 1 0 2 = 4 + 2 + 4 + 1.5 bars.
++    p[7] = 1; unsigned char* song = p + 0x5401bc + 104;
++    song[0] = 0, song[1] = 1, song[2] = 0, song[3] = 2; *reinterpret_cast<u32*>(song + 96) = 4;
++    CHECK(is(0, 0, 1, 12) && is(0, 2, 7, 12) && is(7680 * 3, 2, 10, 12));
++    // Another scene played by hand, or a place past the song's end: that scene's.
++    CHECK(is(0, 1, 1, 4) && is(0, 9, 1, 4));
++    p[6] = 2; CHECK(is(7680, 3, 12, 12)); p[6] = 1; CHECK(is(7680, 1, 6, 12));
++    // Stopped, stock's count runs on: the bar is the one where playing starts. Either flag is playing.
++    playing[0] = 0; CHECK(is(7680, 1, 5, 12) && !got.playing);
++    playing[1] = 1; CHECK(is(7680, 1, 6, 12) && got.playing);
++    // An edit shows within a few frames.
++    *reinterpret_cast<u32*>(song + 96) = 3;
++    for (u32 i = 0; i < 8; ++i) sdk_frame_drawn(1, 2);
++    CHECK(is(0, 1, 5, 10));
++    // Nothing without a project, a buffer, a screen or an extension that asks.
++    asked = 0;
++    words[0] = 0; sdk_frame_drawn(1, 2); words[0] = 0x85000000u;
++    buffer = 0; sdk_frame_drawn(1, 2); buffer = 1;
++    pages[0] = 81; sdk_frame_drawn(1, 2); pages[0] = 47;
++    count = 1; sdk_frame_drawn(1, 2);
++    CHECK(!asked);
++    std::puts(failures ? "FAILED" : "PASS");
++    return failures != 0;
++}
+diff --git a/tests/test_extension_frame.py b/tests/test_extension_frame.py
+new file mode 100644
+index 0000000..bcdcc61
+--- /dev/null
++++ b/tests/test_extension_frame.py
+@@ -0,0 +1,34 @@
++"""The `frame` event: the finished screen and the song's position, for extensions that draw over it."""
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++
++from test_projects import ROOT
++from test_sample_services import HOST_CXX
++
++
++class ExtensionFrame(unittest.TestCase):
++    def test_extensions_get_the_finished_screen_and_the_bar_playing(self):
++        platform = ROOT / 'sdk/platform/opxy-1.2.1'
++        stock = (platform / 'stock.hpp').read_text(encoding='utf-8').replace(
++            'typedef __UINTPTR_TYPE__ Address;', 'typedef __UINTPTR_TYPE__ Address;\nAddress host_stock_address(Address);')
++        for pointer in ('T*', 'const volatile u32*'):
++            stock = stock.replace('reinterpret_cast<' + pointer + '>(address)',
++                                  'reinterpret_cast<' + pointer + '>(host_stock_address(address))')
++        with tempfile.TemporaryDirectory() as folder:
++            folder = Path(folder)
++            (folder / 'stock.hpp').write_text(stock, encoding='utf-8')
++            (folder / 'extension_frame.cpp').write_text((platform / 'extension_frame.cpp').read_text(encoding='utf-8').replace(
++                '"../extension_runtime.hpp"', '"extension_runtime.hpp"'), encoding='utf-8')
++            binary = folder / 'extension_frame'
++            built = subprocess.run([HOST_CXX, '-std=c++11', '-O1', '-w', '-I' + str(folder), '-I' + str(ROOT / 'sdk/include'),
++                                    '-I' + str(platform), '-I' + str(platform.parent),
++                                    str(ROOT / 'tests/fixtures/extension_frame.cpp'), '-o', str(binary)],
++                                   capture_output=True, text=True, timeout=120)
++            self.assertEqual(built.returncode, 0, built.stderr)
++            self.assertEqual(subprocess.run([binary], capture_output=True, text=True, timeout=30).stdout, 'PASS\n')
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tests/test_extensions.py b/tests/test_extensions.py
+index ec82ab9..efe5115 100644
+--- a/tests/test_extensions.py
++++ b/tests/test_extensions.py
+@@ -138,7 +138,8 @@ class Extensions(unittest.TestCase):
+         profile = config()
+         extensions.check_profile(profile)
+         self.assertEqual(extensions.events(), ['context', 'recordable_note_on', 'selected_note_off',
+-                                               'recording_tick', 'input_activity', 'queued_control', 'usb_host_ready', 'motion'])
++                                               'recording_tick', 'input_activity', 'queued_control', 'usb_host_ready', 'frame',
++                                               'motion'])
+         hook = lambda p: next(x for x in p['patches'] if x.get('events'))
+         for mutate in (
+             lambda p: hook(p).pop('events'),
+diff --git a/tooling/native.py b/tooling/native.py
+index e76772d..ff5e8c2 100644
+--- a/tooling/native.py
++++ b/tooling/native.py
+@@ -1130,7 +1130,7 @@ SDK_UNITS = ('divide', 'sample_kernel', 'memory', 'registration', 'registration_
+              'screen_hooks', 'synth_controls', 'machine_tables', 'note_activity', 'project_companion',
+              'profiling', 'lfo', 'lfo_stock', 'lfo_hooks', 'dsp_block', 'dsp_block_hooks', 'output_slack', 'output_slack_hooks', 'late_blocks', 'aux_brain', 'aux_brain_hooks',
+              'stock_browser',
+-             'extension_runtime', 'extension_collection', 'extension_stock', 'usb_host', 'checkpoint', 'checkpoint_control', 'track_control',
++             'extension_runtime', 'extension_collection', 'extension_stock', 'extension_frame', 'usb_host', 'checkpoint', 'checkpoint_control', 'track_control',
+              'input_monitor_stock', 'input_monitor_absent', 'live_input_stock', 'live_input_menu', 'live_input_hooks',
+              'input_monitor_audio', 'input_monitor_hooks', 'input_monitor_ui', 'aux_menu', 'aux_menu_hooks',
+              'track_control_hooks', 'track_control_project',
+@@ -1164,7 +1164,7 @@ UNIT_HOST = {'sample_kernel': 'sdk/host/sample_kernel.cpp'}
+ # includes its header (opxy/<header>.hpp): sample_kernel links a unit, control_interaction
+ # compiles synth_controls with the last control touched (control_interaction_unit).
+ SHARED_HEADERS = tuple(sorted({*UNIT_HEADERS.values(), 'control_interaction'}))
+-UNIT_SERVICES.update(dict.fromkeys(('extension_runtime', 'extension_collection', 'extension_stock', 'usb_host'), 'extensions'))
++UNIT_SERVICES.update(dict.fromkeys(('extension_runtime', 'extension_collection', 'extension_stock', 'extension_frame', 'usb_host'), 'extensions'))
+ UNIT_SERVICES['input_monitor_stock'] = 'input_monitor'
+ UNIT_SERVICES['input_monitor_absent'] = 'motion_runtime'
+ UNIT_SERVICES.update(dict.fromkeys(('live_input_stock', 'live_input_menu', 'live_input_hooks'), 'live_input'))
+@@ -1420,7 +1420,7 @@ def plain_extension_variants(services):
+         variants.update({f'sdk/{name}.o': 'input_overlay' for name in ('startup', 'screen_order')})
+     if 'motion_runtime' in services:
+         variants.update({f'sdk/{name}.o': 'motion_runtime' for name in
+-                         ('extension_runtime', 'extension_collection', 'extension_stock')})
++                         ('extension_runtime', 'extension_collection', 'extension_stock', 'extension_frame')})
+     return variants
+ 
+ 
+@@ -2441,6 +2441,8 @@ def sdk_unit_source(machines, defines, headers, services, version, chosen_source
+             return extension_cxx('sdk/platform/extension_runtime.cpp')
+         if step == 'extension_stock':
+             return extension_cxx(TEMPLATES + 'extension_stock.cpp')
++        if step == 'extension_frame':
++            return extension_cxx(TEMPLATES + 'extension_frame.cpp')
+         if step == 'extension_collection':
+             members = linked_extensions(machines)
+             if not input_features:
+diff --git a/tooling/pipeline.py b/tooling/pipeline.py
+index 14d0b4d..36f416f 100644
+--- a/tooling/pipeline.py
++++ b/tooling/pipeline.py
+@@ -21,7 +21,7 @@ MAX_FILE = 16 * 1024 * 1024
+ PROFILE = 'profiles/opxy-1.2.1.json'
+ TOOLCHAINS = 'profiles/toolchains.json'
+ TOOLCHAIN_HOME = 'local/toolchain'  # where `sdk.py toolchain fetch` installs
+-TOOLCHAINS_SHA256 = '318e955c019f31e7ed1c5611ceaf6c476389bea88626bf535dd1cfd705baa468'
++TOOLCHAINS_SHA256 = '124a64970f2ac1bb94d65836f338da1fe08b766ed27ec69b13b96037a5b3c1e4'
+ # Additional exclusions, not a complete map of critical code. The exact source,
+ # module and whole-output pins remain the stronger reference boundary.
+ PROTECTED = (
