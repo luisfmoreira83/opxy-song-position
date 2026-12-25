@@ -1,5 +1,5 @@
 diff --git a/builder/core.mjs b/builder/core.mjs
-index c5fe99b..a169e9a 100644
+index c5fe99b2..a169e9ac 100644
 --- a/builder/core.mjs
 +++ b/builder/core.mjs
 @@ -11,7 +11,7 @@ export const selectArtwork = Graphics.selectArtwork;
@@ -12,7 +12,7 @@ index c5fe99b..a169e9a 100644
  const check = requireThat;
  const utf8 = new TextEncoder();
 diff --git a/docs/abi-1.2.1.md b/docs/abi-1.2.1.md
-index 23b1a24..ab7cafa 100644
+index 23b1a24a..ab7cafad 100644
 --- a/docs/abi-1.2.1.md
 +++ b/docs/abi-1.2.1.md
 @@ -3437,6 +3437,16 @@ decodes them with constant tables (no division) and passes the machine sixteen
@@ -33,7 +33,7 @@ index 23b1a24..ab7cafa 100644
  
  The conditional `master_filter` service redirects these stock 1.2.1 sites (the
 diff --git a/docs/extensions.md b/docs/extensions.md
-index 3954ea7..01493a9 100644
+index 3954ea7a..01493a95 100644
 --- a/docs/extensions.md
 +++ b/docs/extensions.md
 @@ -98,6 +98,7 @@ only for the callback. The SDK does not sandbox native code.
@@ -45,7 +45,7 @@ index 3954ea7..01493a9 100644
  Project and pattern IDs are opaque equality tokens. Lengths use pattern ticks;
  scale 1 has 480 ticks per step. Stock's pickup gives negative positions near
 diff --git a/profiles/opxy-1.2.1.json b/profiles/opxy-1.2.1.json
-index 52af9e8..7e74c03 100644
+index 52af9e84..7e74c030 100644
 --- a/profiles/opxy-1.2.1.json
 +++ b/profiles/opxy-1.2.1.json
 @@ -2362,6 +2362,20 @@
@@ -69,22 +69,8 @@ index 52af9e8..7e74c03 100644
      {
        "kind": "hook",
        "address": "0x8d59819c",
-diff --git a/profiles/toolchains.json b/profiles/toolchains.json
-index 6471d61..cb9e446 100644
---- a/profiles/toolchains.json
-+++ b/profiles/toolchains.json
-@@ -55,7 +55,8 @@
-         "libexec/gcc/bfin-elf/8.0.0/cc1plus": "3ec377baab54b880111b78be2da4e3ff7d4397eb5f1f54b1a3bedae1043f43c0",
-         "lib/gcc/bfin-elf/8.0.0/include/stddef.h": "1ec68deac2c5c0f846949de67d8266c02964132fa216165ea2ec4e70c8fcb930",
-         "lib/gcc/bfin-elf/8.0.0/include/stdint.h": "86a7914ab7d6a18465a6fb9a7b54f945cad604fdbf3ca0d10e4e0254e0037911",
--        "lib/gcc/bfin-elf/8.0.0/include/stdint-gcc.h": "9f91de7f8568e02ddcf7b2eefca31ec0d5dda9f1842570d7500b8314fe19625c"
-+        "lib/gcc/bfin-elf/8.0.0/include/stdint-gcc.h": "9f91de7f8568e02ddcf7b2eefca31ec0d5dda9f1842570d7500b8314fe19625c",
-+        "lib/gcc/bfin-elf/8.0.0/libgcc.a": "e1cfd0b472d51feea70123c999473c28d41dd03a0f54359dea8a742e3fbe2a2b"
-       }
-     },
-     "linux-x86_64": {
 diff --git a/sdk/include/opxy/extension.hpp b/sdk/include/opxy/extension.hpp
-index 425fa1b..3dd5ee2 100644
+index 425fa1b2..3dd5ee29 100644
 --- a/sdk/include/opxy/extension.hpp
 +++ b/sdk/include/opxy/extension.hpp
 @@ -30,6 +30,17 @@ struct NoteOff { u32 track, pitch; };
@@ -175,7 +161,7 @@ index 425fa1b..3dd5ee2 100644
  
 diff --git a/sdk/platform/opxy-1.2.1/extension_frame.cpp b/sdk/platform/opxy-1.2.1/extension_frame.cpp
 new file mode 100644
-index 0000000..e7b57bd
+index 00000000..e7b57bdb
 --- /dev/null
 +++ b/sdk/platform/opxy-1.2.1/extension_frame.cpp
 @@ -0,0 +1,57 @@
@@ -238,7 +224,7 @@ index 0000000..e7b57bd
 +}
 diff --git a/sdk/platform/opxy-1.2.1/song_position.hpp b/sdk/platform/opxy-1.2.1/song_position.hpp
 new file mode 100644
-index 0000000..0a49dc0
+index 00000000..0a49dc06
 --- /dev/null
 +++ b/sdk/platform/opxy-1.2.1/song_position.hpp
 @@ -0,0 +1,71 @@
@@ -315,7 +301,7 @@ index 0000000..0a49dc0
 +}  // namespace song_position
 diff --git a/tests/fixtures/extension_frame.cpp b/tests/fixtures/extension_frame.cpp
 new file mode 100644
-index 0000000..375aa17
+index 00000000..375aa173
 --- /dev/null
 +++ b/tests/fixtures/extension_frame.cpp
 @@ -0,0 +1,96 @@
@@ -417,7 +403,7 @@ index 0000000..375aa17
 +}
 diff --git a/tests/test_extension_frame.py b/tests/test_extension_frame.py
 new file mode 100644
-index 0000000..bcdcc61
+index 00000000..bcdcc617
 --- /dev/null
 +++ b/tests/test_extension_frame.py
 @@ -0,0 +1,34 @@
@@ -456,7 +442,7 @@ index 0000000..bcdcc61
 +if __name__ == '__main__':
 +    unittest.main()
 diff --git a/tests/test_extensions.py b/tests/test_extensions.py
-index ec82ab9..efe5115 100644
+index ec82ab94..efe51150 100644
 --- a/tests/test_extensions.py
 +++ b/tests/test_extensions.py
 @@ -138,7 +138,8 @@ class Extensions(unittest.TestCase):
@@ -470,7 +456,7 @@ index ec82ab9..efe5115 100644
          for mutate in (
              lambda p: hook(p).pop('events'),
 diff --git a/tooling/native.py b/tooling/native.py
-index e76772d..ff5e8c2 100644
+index e76772d8..ff5e8c2f 100644
 --- a/tooling/native.py
 +++ b/tooling/native.py
 @@ -1130,7 +1130,7 @@ SDK_UNITS = ('divide', 'sample_kernel', 'memory', 'registration', 'registration_
@@ -509,16 +495,3 @@ index e76772d..ff5e8c2 100644
          if step == 'extension_collection':
              members = linked_extensions(machines)
              if not input_features:
-diff --git a/tooling/pipeline.py b/tooling/pipeline.py
-index 14d0b4d..36f416f 100644
---- a/tooling/pipeline.py
-+++ b/tooling/pipeline.py
-@@ -21,7 +21,7 @@ MAX_FILE = 16 * 1024 * 1024
- PROFILE = 'profiles/opxy-1.2.1.json'
- TOOLCHAINS = 'profiles/toolchains.json'
- TOOLCHAIN_HOME = 'local/toolchain'  # where `sdk.py toolchain fetch` installs
--TOOLCHAINS_SHA256 = '318e955c019f31e7ed1c5611ceaf6c476389bea88626bf535dd1cfd705baa468'
-+TOOLCHAINS_SHA256 = '124a64970f2ac1bb94d65836f338da1fe08b766ed27ec69b13b96037a5b3c1e4'
- # Additional exclusions, not a complete map of critical code. The exact source,
- # module and whole-output pins remain the stronger reference boundary.
- PROTECTED = (

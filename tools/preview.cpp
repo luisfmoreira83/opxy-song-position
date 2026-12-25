@@ -18,16 +18,13 @@ static void save(const std::string& path, u32 x0, u32 y0, u32 width, u32 height)
 }
 int main(int, char** argv) {
     const std::string folder = argv[1];
-    static Bar bar;
-    for (u32 i = 0; i <= settled; ++i) bar.draw(frame);
-    save(folder + "/bar.ppm", 0, 190, 120, 30);
+    draw(frame);
+    save(folder + "/bar.ppm", 360, 156, 120, 30);
     for (unsigned short& p : pixels) p = 0;
     const u32 scenes[] = {1, 2, 3, 4, 7, 10, 11, 12, 36, 99};
     for (u32 i = 0; i < 10; ++i) {
         char number[12];
-        const u32 length = print(scenes[i], number), middle = ink_middle(number, length), x = 4 + i * 24 + (18 * 8 - middle + 8) / 16;
-        ring(frame, x * 16 + middle, 10 * 16 + digit_middle, red);
-        write(frame, x, 10, number, length, red);
+        ringed(frame, (13 + i * 24) * 16 + 8, 10, number, print(scenes[i], number), red);
     }
     save(folder + "/scenes.ppm", 0, 0, 244, 28);
 }

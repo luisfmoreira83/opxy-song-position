@@ -1,6 +1,6 @@
 #pragma once
-// The scene's number in a red ring, then "bar / bars", in one size on one line; and where on a screen
-// it goes: only where a whole cell is one colour, so it never covers anything of stock's screens.
+// The scene's number in a red ring, then "bar / bars", in one size on one line, at one place on every
+// screen: against the right edge, above stock's bottom row.
 #include <opxy/extension.hpp>
 #include "digits.h"
 
@@ -32,11 +32,6 @@ inline u32 coverage(const Glyph& g, u32 column, u32 row) {
     const char c = g.rows[row][column];
     return c >= 'a' ? static_cast<u32>(c - 'a') + 10 : c >= '0' ? static_cast<u32>(c - '0') : 0;
 }
-inline u32 width_of(const char* text, u32 length) {
-    u32 width = 0;
-    for (u32 i = 0; i < length; ++i) if (const Glyph* g = glyph(text[i])) width += g->width;
-    return width;
-}
 inline void write(const Frame& frame, u32 x, u32 y, const char* text, u32 length, const Colour& ink) {
     for (u32 i = 0; i < length; ++i) {
         const Glyph* g = glyph(text[i]);
@@ -52,10 +47,13 @@ inline u32 print(u32 value, char* text) {
     for (; scale; scale /= 10) text[length++] = static_cast<char>('0' + value / scale % 10);
     return length;
 }
-inline u32 print(u32 bar, u32 bars, char* text) {  // at most 23 characters
-    u32 length = print(bar, text);
-    for (const char* s = " / "; *s; ++s) text[length++] = *s;
-    return length + print(bars, text + length);
+// Digits in cells of one width, the 1 in the middle of its own, so nothing moves as they count.
+const u32 digit_width = 6, space = 3, slash_width = 4;
+inline void write_digits(const Frame& frame, u32 x, u32 y, const char* text, u32 length, const Colour& ink) {
+    for (u32 i = 0; i < length; ++i) {
+        const Glyph* g = glyph(text[i]);
+        write(frame, x + i * digit_width + (g && g->width < digit_width ? (digit_width - g->width) / 2 : 0), y, text + i, 1, ink);
+    }
 }
 
 // Where a text looks centred: the middle of its drawn pixels, in sixteenths from its left. An edge
@@ -90,91 +88,49 @@ inline void ring(const Frame& frame, u32 x, u32 y, const Colour& ink) {
     }
 }
 
-const u32 pages = 256, arranger = 47;            // stock's end at 80, installed machines' start at 82
-const u32 columns = 8, edge = 3, settled = 12;   // stock's eight columns of 60; frames a cell must stay empty
-const u8 rows[] = {199, 163, 4};                 // the rings' tops, the lowest preferred; the arranger's own is 163
-const u32 row_count = sizeof(rows);
+// `number`, its cells' top at y, in a ring on `axis` (sixteenths of a pixel). Digits start on whole
+// pixels: the ring takes half of what is left between their middle and the axis, a quarter pixel at most.
+inline void ringed(const Frame& frame, u32 axis, u32 y, const char* number, u32 length, const Colour& ink) {
+    const u32 middle = ink_middle(number, length), at = (axis - middle + 8) / 16;
+    ring(frame, (at * 16 + middle + axis) / 2, y * 16 + digit_middle, ink);
+    write(frame, at, y, number, length, ink);
+}
 
-class Bar {
-    u8 cells[pages];                             // a screen's cell, 1 + its number, once settled on
-    u32 page, trial, frames, hidden, wait;
+const u32 ring_top = 163, right = 477;           // the place: the ring's top and the text's right edge
+const u32 arranger = 47, column = 54;            // the arranger's page, and what its columns have room for
+// Com, devices, routing, and the settings with their list: they go without.
+inline bool menu(u32 page) { return page == 42 || page == 67 || page == 66 || page == 57 || page == 58 || page == 40; }
 
-    // A row's columns from the left, then its right edge. The arranger's columns are drawn: centred in them.
-    static u32 left(u32 page, u32 cell, u32 width) {
-        const u32 column = cell % (columns + 1);
-        return column == columns ? Frame::width - edge - 1 - width : column * 60 + (page == arranger ? (60 - width) / 2 : edge);
-    }
-    static u32 top(u32 cell) { return rows[cell / (columns + 1)]; }
-    static bool empty(const Frame& frame, u32 cell, u32 width) {
-        const u32 x0 = left(frame.page, cell, width), y0 = top(cell);
-        if (x0 + width + 2 > Frame::width) return false;
-        const u32 ground = frame.pixel(x0 - 2, y0 - 2);
-        for (u32 x = x0 - 2; x < x0 + width + 2; x += 2)
-            for (u32 y = y0 - 2; y < y0 + ring_size + 2; y += 2)
-                if (frame.pixel(x, y) != ground) return false;
-        return true;
-    }
-    static u32 find(const Frame& frame, u32 width) {
-        const u32 first = frame.page == arranger ? 1 : 0;
-        for (u32 r = 0; r < row_count; ++r) for (u32 c = 0; c <= columns; ++c) {
-            // The row's left, its right edge, then between.
-            const u32 cell = (r + first) % row_count * (columns + 1) + (first ? c : c == 0 ? 0 : c == 1 ? columns : c - 1);
-            if (empty(frame, cell, width)) return cell + 1;
-        }
-        return 0;
-    }
-
-public:
-    constexpr Bar() : cells(), page(pages), trial(0), frames(0), hidden(0), wait(0) {}
-    // A screen keeps its cell; one that stays covered by the screen itself is given up for another.
-    // An installed machine's own screen always has the text: where its drawing crosses the cell, or
-    // leaves none, on a small ground of its own.
-    void draw(const Frame& frame) {
-        if (frame.page >= pages || frame.page == Frame::no_page || !frame.bars) return;
-        if (frame.page != page) page = frame.page, trial = frames = hidden = wait = 0;
-        char text[24], number[12];
-        // Room for the last bar's text, so nothing moves as the bars go by.
-        const u32 width = width_of(text, print(frame.bars, frame.bars, text)), whole = ring_size + ring_gap + width;
-        // The arranger's columns are narrow and its own circle shows the scene: a long text goes alone there.
-        const bool ringed = page != arranger || whole <= 60 - 2 * edge;
-        const u32 room = ringed ? whole : width;
-        const bool machine = page > Frame::no_page, alone = frame.overlay == Frame::no_page;
-        bool covered = false;
-        if (cells[page] && !empty(frame, cells[page] - 1u, room)) {
-            if (!alone) return;
-            const bool long_since = ++hidden >= 4 * settled;
-            if (machine) {
-                covered = true;
-                if (long_since)
-                    if (const u32 found = find(frame, room)) cells[page] = static_cast<u8>(found), covered = false, hidden = 0;
-            } else {
-                if (!long_since) return;
-                cells[page] = 0;
-            }
-        } else hidden = 0;
-        if (!cells[page]) {
-            const u32 found = find(frame, room);
-            ++wait;
-            if (!found || found != trial) trial = found, frames = 0;
-            else ++frames;
-            if (found && frames >= settled) cells[page] = static_cast<u8>(found);
-            else if (machine && alone && wait >= 2 * settled) cells[page] = 1, covered = true;  // no room: the lower left corner
-            else return;
-            frames = hidden = wait = 0;
-        }
-        const u32 cell = cells[page] - 1u, y = top(cell), line = y + (ring_size - digit_height) / 2 - digit_top;
-        u32 x = left(page, cell, room);
-        if (covered)
-            for (u32 h = x - 1; h < x + room + 2; ++h) for (u32 v = y - 1; v < y + ring_size + 1; ++v) dot(frame, h, v, dark, 15);
-        const bool bright = (frame.pixel(x, y) >> 5 & 63) > 24;
-        if (ringed) {
-            const u32 length = print(frame.scene + 1, number), middle = ink_middle(number, length);
-            const u32 at = x + ((ring_size + 1) * 8 - middle + 8) / 16;
-            ring(frame, at * 16 + middle, line * 16 + digit_middle, bright ? dark_red : red);
-            write(frame, at, line, number, length, bright ? dark_red : red);
-            x += ring_size + ring_gap;
-        }
-        write(frame, x, line, text, print(frame.bar, frame.bars, text), bright ? dark : light);
-    }
-};
+enum Ground { on_dark, on_light, hidden };
+// Makes the box ready to draw in. Where the screen's drawing crosses it, it gets a ground of its own;
+// a box over the screen covers it.
+inline Ground prepare(const Frame& frame, u32 left, u32 width) {
+    const u32 x0 = left - 2, x1 = left + width + 2, y0 = ring_top - 2, y1 = ring_top + ring_size + 2;
+    const u32 ground = frame.pixel(x0, y0 + 1);
+    bool clear = true;
+    for (u32 x = x0; clear && x < x1; ++x) for (u32 y = y0 + 1; y < y1 - 1; ++y) clear = clear && frame.pixel(x, y) == ground;
+    if (clear) return (ground >> 5 & 63) > 24 ? on_light : on_dark;
+    if (frame.overlay != Frame::no_page) return hidden;
+    for (u32 x = x0; x < x1; ++x) for (u32 y = y0; y < y1; ++y) dot(frame, x, y, dark, 15);
+    return on_dark;
+}
+inline void draw(const Frame& frame) {
+    if (frame.page == Frame::no_page || menu(frame.page) || !frame.bars) return;
+    char bar[12], bars[12], number[12];
+    const u32 before = print(frame.bar, bar), after = print(frame.bars, bars), count = print(frame.scene + 1, number);
+    // Room for the last bar's digits, so nothing moves as the bars go by.
+    const u32 width = 2 * (after * digit_width + space) + slash_width, whole = ring_size + ring_gap + width;
+    const u32 slash = right - after * digit_width - space - slash_width;
+    // The arranger's columns are narrow and its own circle shows the scene: a long text goes alone there.
+    const bool with_ring = frame.page != arranger || whole <= column;
+    const u32 room = with_ring ? whole : width;
+    const Ground ground = prepare(frame, right - room, room);
+    if (ground == hidden) return;
+    const Colour& ink = ground == on_light ? dark : light;
+    const u32 line = ring_top + (ring_size - digit_height) / 2 - digit_top;
+    if (with_ring) ringed(frame, (right - whole) * 16 + ring_size * 8, line, number, count, ground == on_light ? dark_red : red);
+    write_digits(frame, slash - space - before * digit_width, line, bar, before, ink);
+    write(frame, slash, line, "/", 1, ink);
+    write_digits(frame, right - after * digit_width, line, bars, after, ink);
+}
 }  // namespace song_text

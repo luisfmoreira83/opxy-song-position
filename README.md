@@ -1,7 +1,7 @@
 # Song position for the OP-XY
 
-Which scene is this, and how far into the song am I? This shows both in small text, in a corner of
-every screen with room for it: the scene's number in a red ring, then the bar playing of the song's.
+Which scene is this, and how far into the song am I? This shows both in small text, at one
+place on every screen: the scene's number in a red ring, then the bar playing of the song's.
 
 ![Scene 3, bar 23 of 64](images/bar.png)
 
@@ -16,10 +16,10 @@ for the teenage engineering OP-XY (OS 1.2.1).
 
 - **The bar** counts through the song while one is active, else through the scene. Stopped, it stays at
   the bar where playing starts.
-- **The place** is the lower left corner, or another the screen leaves empty. On stock's screens it
-  covers nothing: where there is no room, it does not show. On an installed machine's own screen it
-  always shows, over the drawing if need be, on a small black ground. In the arranger it sits in a
-  column, below the patterns; a text too long for the column goes without the ring.
+- **The place** is always the same: against the right edge, just above the bottom row. Every digit has
+  the same width, so nothing shifts as the bars go by. Where a screen draws there, the text covers that
+  part, on a small black ground. In the arranger's narrow column, a text too long goes without the ring.
+- **The menus** (COM, settings, devices, routing) go without it, and a box over the screen hides it.
 - There is nothing to set. It is on when you tick it in the builder.
 
 ## Before you install
@@ -27,9 +27,9 @@ for the teenage engineering OP-XY (OS 1.2.1).
 Unofficial and experimental: modified firmware can lose data or leave a device unusable. Back up your
 projects first. No teenage engineering files are included here; you need your own OS file (`os.ldr`).
 
-**This version has not run on a device yet.** It passes its host tests and compiles for the device. The
-same ring and bar have run on one OP-XY, on stock's screens, as part of a larger personal build. Their
-place on installed machines' own screens is newer than that.
+What has been tested: this ring and bar, at this place, have run on one OP-XY as part of a larger
+personal build. This standalone version passes its host tests and compiles for the device, but has not
+run on one by itself.
 
 ## Build
 
@@ -62,8 +62,8 @@ tried on Linux or Windows.
 
 ## Files
 
-- `song_text.h`: the ring, the text, and the search for an empty place. Colours, rows and margins are at
-  the top of their parts;
+- `song_text.h`: the ring, the text and their place. Colours, sizes and the place are at the top of
+  their parts;
 - `digits.h`: the characters, one row of pixels to a string, to edit by hand;
 - `extension.cpp`: connects them to the `frame` event;
 - `patches/open-xy-0.0.8.9.patch`: the SDK's part. `extension_frame.cpp` hands extensions each finished

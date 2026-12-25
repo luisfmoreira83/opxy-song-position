@@ -17,9 +17,6 @@ void arranger_screen() {
     box(0, 95, 480, 125, 0xce79), box(213, 148, 263, 198, 0xce79), box(462, 164, 472, 177, 0xce79);
     for (u32 x = 19; x < 480; x += 132) box(x, 197, x + 40, 216, 0xce79);
 }
-void first_taken() { arranger_screen(); box(20, 170, 40, 172, 0xffff); }
-void popup() { black(); box(0, 150, 480, 220, 0xffff); box(30, 205, 60, 210, 0); }
-void crossed() { black(); box(0, 190, 480, 220, 0xffff); box(0, 205, 480, 206, 0); }
 void full() { for (u32 i = 0; i < 480 * 256; ++i) pixels[i] = static_cast<unsigned short>(i * 7); }
 
 struct Drawn { u32 n, left, right, top, bottom; };
@@ -35,11 +32,8 @@ Drawn changed() {
     return d;
 }
 void keep() { for (u32 i = 0; i < 480 * 256; ++i) before[i] = pixels[i]; }
-// Some frames of a screen, each drawn anew; what the last one's text changed.
-Drawn frames(Bar& bar, u32 count, void (*screen)()) {
-    for (; count; --count) { screen(); keep(); bar.draw(frame); }
-    return changed();
-}
+// One frame of a screen; what the text changed.
+Drawn shown(void (*screen)()) { screen(); keep(); draw(frame); return changed(); }
 bool within(const Drawn& d, u32 left, u32 right, u32 top, u32 bottom) {
     return d.n > 60 && d.left >= left && d.right < right && d.top >= top && d.bottom < bottom;
 }
@@ -57,37 +51,33 @@ double middle(bool down) {
 }
 }
 int main() {
-    static Bar bar;
-    // The arranger: in the first column, between its line and the edge, patterns above and menu below.
-    CHECK(!frames(bar, settled, arranger_screen).n);
-    CHECK(within(frames(bar, 1, arranger_screen), 1, 59, 161, 183));
-    // The longest song's text still fits a column, without the ring.
-    frame.bar = frame.bars = 380; CHECK(within(frames(bar, 1, arranger_screen), 1, 59, 161, 183));
+    // The arranger: in its last column, above the menu. The longest song's text fits too, without the ring.
+    frame.bar = 3, frame.bars = 8; CHECK(within(shown(arranger_screen), 420, 480, 161, 182));
+    frame.bar = frame.bars = 380; CHECK(within(shown(arranger_screen), 420, 480, 161, 182));
     frame.bar = 23, frame.bars = 64;
-    // Patterns there: gone at once, then in the next free column, where it stays.
-    CHECK(!frames(bar, 1, first_taken).n);
-    CHECK(within(frames(bar, 5 * settled + 1, first_taken), 61, 119, 161, 183));
-    CHECK(within(frames(bar, 1, arranger_screen), 61, 119, 161, 183));
-    // Any other screen: the lower left corner, dark ground or light, and there at once on return.
-    frame.page = 13; CHECK(within(frames(bar, settled + 1, black), 3, 70, 199, 217));
-    CHECK(within(frames(bar, 1, grey), 3, 70, 199, 217));
-    frame.page = 47; CHECK(within(frames(bar, 1, arranger_screen), 61, 119, 161, 183));
-    frame.page = 13; CHECK(within(frames(bar, 1, black), 3, 70, 199, 217));
-    // A box over the screen hides it without moving it; a full screen never shows it.
-    frame.overlay = 20; CHECK(!frames(bar, 9 * settled, popup).n);
-    frame.overlay = 81; CHECK(within(frames(bar, 1, black), 3, 70, 199, 217));
-    frame.page = 14; CHECK(!frames(bar, 9 * settled, full).n);
-    frame.page = 81; CHECK(!frames(bar, 2 * settled, black).n);
-    // An installed machine's screen: the corner too; crossed by its drawing, or full, on a ground of its own.
-    frame.page = 82; CHECK(within(frames(bar, settled + 1, black), 3, 70, 199, 217));
-    CHECK(within(frames(bar, 1, crossed), 2, 72, 198, 217));
-    frame.page = 255; CHECK(!frames(bar, settled, full).n && within(frames(bar, 2 * settled, full), 2, 72, 198, 217));
-    frame.overlay = 20; CHECK(!frames(bar, 9 * settled, full).n); frame.overlay = 81;
-    frame.page = 15, frame.bars = 0; CHECK(!frames(bar, 2 * settled, black).n);
-    // Nothing moves as the bars go by: the ring's pixels are the same at bar 1 and 64.
-    frame.page = 13, frame.bars = 64, frame.bar = 1; frames(bar, 1, black); keep();
-    frame.bar = 64; black(); bar.draw(frame);
-    const Drawn moved = changed(); CHECK(moved.n && moved.left >= edge + ring_size + ring_gap);
+    // The same place on every screen, stock's or an installed machine's, light or dark, and with its
+    // drawing there: then on a ground of its own.
+    const u32 places[] = {0, 2, 13, 32, 82, 255};
+    for (u32 page : places) {
+        frame.page = page;
+        const Drawn on_black = shown(black), on_grey = shown(grey), on_full = shown(full);
+        CHECK(within(on_black, 410, 480, 163, 181) && on_black.right >= 475);
+        CHECK(on_grey.left == on_black.left && on_grey.right == on_black.right);
+        CHECK(within(on_full, 408, 480, 161, 182) && on_full.left < on_black.left && frame.pixel(478, 170) == 0);
+    }
+    // Never on a menu, without a page or a bar, or under a box over the screen.
+    const u32 without[] = {40, 42, 57, 58, 66, 67, 81};
+    for (u32 page : without) { frame.page = page; CHECK(!shown(black).n); }
+    frame.page = 13, frame.bars = 0; CHECK(!shown(black).n); frame.bars = 64;
+    frame.overlay = 20; CHECK(!shown(full).n && shown(black).n); frame.overlay = 81;
+    // Nothing but the bar's own digits moves as the bars go by: the ring, the "/" and the length stay.
+    const u32 lengths[] = {8, 64, 128};
+    for (u32 bars : lengths) {
+        const u32 digits = bars > 99 ? 3 : bars > 9 ? 2 : 1, slash = right - digits * digit_width - space - slash_width;
+        frame.bars = bars, frame.bar = 1; const u32 left = shown(black).left; keep();
+        frame.bar = bars; black(); draw(frame);
+        const Drawn moved = changed(); CHECK(moved.n && moved.left >= left + ring_size && moved.right < slash);
+    }
     // Every scene's number: its drawn pixels' middle is its ring's, and it stays clear of the ring.
     const Colour white = {31, 63, 31};
     for (u32 scene = 1; scene <= 99; ++scene) {
@@ -100,6 +90,9 @@ int main() {
         const double x = middle(false) - across, y = middle(true) - down;
         CHECK(x < .15 && x > -.15 && y < .15 && y > -.15);
         for (u32 h = 0; h < 40; ++h) for (u32 v = 0; v < 40; ++v) CHECK(!ink[h][v] || (frame.pixel(h, v) >> 5 & 63) <= 12);
+        // Drawn on an axis, the ring stays within a quarter pixel of it.
+        black(); ringed(frame, 18 * 16 + 8, 10, number, length, white);
+        CHECK(middle(false) > 18.1 && middle(false) < 18.9);
     }
     std::puts(failures ? "FAILED" : "PASS");
     return failures != 0;
