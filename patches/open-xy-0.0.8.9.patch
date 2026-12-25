@@ -84,7 +84,7 @@ index 6471d61..cb9e446 100644
      },
      "linux-x86_64": {
 diff --git a/sdk/include/opxy/extension.hpp b/sdk/include/opxy/extension.hpp
-index 425fa1b..e509a5d 100644
+index 425fa1b..3dd5ee2 100644
 --- a/sdk/include/opxy/extension.hpp
 +++ b/sdk/include/opxy/extension.hpp
 @@ -30,6 +30,17 @@ struct NoteOff { u32 track, pitch; };
@@ -92,7 +92,7 @@ index 425fa1b..e509a5d 100644
  struct InputActivity { u32 track, pitch, velocity; bool pressed; };
  struct Tick { u32 delta_q8; bool discontinuity; };
 +// A finished screen, before it is shown, and where the playhead is. `page` is stock's number of the
-+// screen, `overlay` that of the one drawn over it, or no_page. `bar` counts from 1 in the song while
++// screen (installed machines' own come after no_page), `overlay` that of the one over it, or no_page. `bar` counts from 1 in the song while
 +// one is active, else in the scene; stopped, it is the bar where playing starts. `scene` counts from 0.
 +struct Frame {
 +    static const u32 width = 480, height = 220, no_page = 81;
@@ -175,7 +175,7 @@ index 425fa1b..e509a5d 100644
  
 diff --git a/sdk/platform/opxy-1.2.1/extension_frame.cpp b/sdk/platform/opxy-1.2.1/extension_frame.cpp
 new file mode 100644
-index 0000000..91c7a80
+index 0000000..e7b57bd
 --- /dev/null
 +++ b/sdk/platform/opxy-1.2.1/extension_frame.cpp
 @@ -0,0 +1,57 @@
@@ -215,7 +215,7 @@ index 0000000..91c7a80
 +}
 +void frame_drawn() {
 +    const u32 project = word(kProject), pixels = word(kPixels), page = word(kPage);
-+    if (!project || !pixels || page >= extensions::Frame::no_page) return;
++    if (!project || !pixels || page == extensions::Frame::no_page) return;
 +    u32 count = 0;
 +    const ExtensionEntry* list = extension_collection(count);
 +    bool asked = false;
@@ -315,10 +315,10 @@ index 0000000..0a49dc0
 +}  // namespace song_position
 diff --git a/tests/fixtures/extension_frame.cpp b/tests/fixtures/extension_frame.cpp
 new file mode 100644
-index 0000000..15c446b
+index 0000000..375aa17
 --- /dev/null
 +++ b/tests/fixtures/extension_frame.cpp
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,96 @@
 +// The `frame` event (extension_frame.cpp) over stock's words and calls: what extensions get, and when.
 +#include <cstdio>
 +#include <cstdlib>
@@ -399,6 +399,8 @@ index 0000000..15c446b
 +    // Stopped, stock's count runs on: the bar is the one where playing starts. Either flag is playing.
 +    playing[0] = 0; CHECK(is(7680, 1, 5, 12) && !got.playing);
 +    playing[1] = 1; CHECK(is(7680, 1, 6, 12) && got.playing);
++    // An installed machine's own screen, numbered after stock's.
++    pages[0] = 253; CHECK(is(7680, 1, 6, 12) && got.page == 253); pages[0] = 47;
 +    // An edit shows within a few frames.
 +    *reinterpret_cast<u32*>(song + 96) = 3;
 +    for (u32 i = 0; i < 8; ++i) sdk_frame_drawn(1, 2);

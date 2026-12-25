@@ -16,9 +16,10 @@ for the teenage engineering OP-XY (OS 1.2.1).
 
 - **The bar** counts through the song while one is active, else through the scene. Stopped, it stays at
   the bar where playing starts.
-- **The place** is the lower left corner, or another the screen leaves empty. It covers nothing: where
-  there is no room, it does not show. In the arranger it sits in a column, below the patterns; a text
-  too long for the column goes without the ring.
+- **The place** is the lower left corner, or another the screen leaves empty. On stock's screens it
+  covers nothing: where there is no room, it does not show. On an installed machine's own screen it
+  always shows, over the drawing if need be, on a small black ground. In the arranger it sits in a
+  column, below the patterns; a text too long for the column goes without the ring.
 - There is nothing to set. It is on when you tick it in the builder.
 
 ## Before you install
@@ -26,10 +27,9 @@ for the teenage engineering OP-XY (OS 1.2.1).
 Unofficial and experimental: modified firmware can lose data or leave a device unusable. Back up your
 projects first. No teenage engineering files are included here; you need your own OS file (`os.ldr`).
 
-**This version has not run on a device yet.** It passes its host tests, compiles for the device and
-builds a complete kit that passes Open-XY's own checks. What has run on one OP-XY is an earlier bar
-text, without the ring and in the arranger only, as part of a larger personal build. The ring, the
-other screens and the count that stays still when stopped are newer than that.
+**This version has not run on a device yet.** It passes its host tests and compiles for the device. The
+same ring and bar have run on one OP-XY, on stock's screens, as part of a larger personal build. Their
+place on installed machines' own screens is newer than that.
 
 ## Build
 

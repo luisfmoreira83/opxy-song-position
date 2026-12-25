@@ -1,6 +1,6 @@
 #pragma once
 // The scene's number in a red ring, then "bar / bars", in one size on one line; and where on a screen
-// it goes: only where a whole cell is one colour, so it never covers anything of the screen's.
+// it goes: only where a whole cell is one colour, so it never covers anything of stock's screens.
 #include <opxy/extension.hpp>
 #include "digits.h"
 
@@ -90,14 +90,14 @@ inline void ring(const Frame& frame, u32 x, u32 y, const Colour& ink) {
     }
 }
 
-const u32 pages = Frame::no_page, arranger = 47;
+const u32 pages = 256, arranger = 47;            // stock's end at 80, installed machines' start at 82
 const u32 columns = 8, edge = 3, settled = 12;   // stock's eight columns of 60; frames a cell must stay empty
 const u8 rows[] = {199, 163, 4};                 // the rings' tops, the lowest preferred; the arranger's own is 163
 const u32 row_count = sizeof(rows);
 
 class Bar {
     u8 cells[pages];                             // a screen's cell, 1 + its number, once settled on
-    u32 page, trial, frames, hidden;
+    u32 page, trial, frames, hidden, wait;
 
     // A row's columns from the left, then its right edge. The arranger's columns are drawn: centred in them.
     static u32 left(u32 page, u32 cell, u32 width) {
@@ -125,31 +125,47 @@ class Bar {
     }
 
 public:
-    constexpr Bar() : cells(), page(pages), trial(0), frames(0), hidden(0) {}
+    constexpr Bar() : cells(), page(pages), trial(0), frames(0), hidden(0), wait(0) {}
     // A screen keeps its cell; one that stays covered by the screen itself is given up for another.
+    // An installed machine's own screen always has the text: where its drawing crosses the cell, or
+    // leaves none, on a small ground of its own.
     void draw(const Frame& frame) {
-        if (frame.page >= pages || !frame.bars) return;
-        if (frame.page != page) page = frame.page, trial = frames = hidden = 0;
+        if (frame.page >= pages || frame.page == Frame::no_page || !frame.bars) return;
+        if (frame.page != page) page = frame.page, trial = frames = hidden = wait = 0;
         char text[24], number[12];
         // Room for the last bar's text, so nothing moves as the bars go by.
         const u32 width = width_of(text, print(frame.bars, frame.bars, text)), whole = ring_size + ring_gap + width;
         // The arranger's columns are narrow and its own circle shows the scene: a long text goes alone there.
         const bool ringed = page != arranger || whole <= 60 - 2 * edge;
         const u32 room = ringed ? whole : width;
+        const bool machine = page > Frame::no_page, alone = frame.overlay == Frame::no_page;
+        bool covered = false;
         if (cells[page] && !empty(frame, cells[page] - 1u, room)) {
-            if (frame.overlay < pages || ++hidden < 4 * settled) return;
-            cells[page] = 0;
-        }
-        hidden = 0;
+            if (!alone) return;
+            const bool long_since = ++hidden >= 4 * settled;
+            if (machine) {
+                covered = true;
+                if (long_since)
+                    if (const u32 found = find(frame, room)) cells[page] = static_cast<u8>(found), covered = false, hidden = 0;
+            } else {
+                if (!long_since) return;
+                cells[page] = 0;
+            }
+        } else hidden = 0;
         if (!cells[page]) {
             const u32 found = find(frame, room);
-            if (!found || found != trial) { trial = found, frames = 0; return; }
-            if (++frames < settled) return;
-            cells[page] = static_cast<u8>(found);
-            frames = 0;
+            ++wait;
+            if (!found || found != trial) trial = found, frames = 0;
+            else ++frames;
+            if (found && frames >= settled) cells[page] = static_cast<u8>(found);
+            else if (machine && alone && wait >= 2 * settled) cells[page] = 1, covered = true;  // no room: the lower left corner
+            else return;
+            frames = hidden = wait = 0;
         }
         const u32 cell = cells[page] - 1u, y = top(cell), line = y + (ring_size - digit_height) / 2 - digit_top;
         u32 x = left(page, cell, room);
+        if (covered)
+            for (u32 h = x - 1; h < x + room + 2; ++h) for (u32 v = y - 1; v < y + ring_size + 1; ++v) dot(frame, h, v, dark, 15);
         const bool bright = (frame.pixel(x, y) >> 5 & 63) > 24;
         if (ringed) {
             const u32 length = print(frame.scene + 1, number), middle = ink_middle(number, length);

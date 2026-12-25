@@ -19,6 +19,7 @@ void arranger_screen() {
 }
 void first_taken() { arranger_screen(); box(20, 170, 40, 172, 0xffff); }
 void popup() { black(); box(0, 150, 480, 220, 0xffff); box(30, 205, 60, 210, 0); }
+void crossed() { black(); box(0, 190, 480, 220, 0xffff); box(0, 205, 480, 206, 0); }
 void full() { for (u32 i = 0; i < 480 * 256; ++i) pixels[i] = static_cast<unsigned short>(i * 7); }
 
 struct Drawn { u32 n, left, right, top, bottom; };
@@ -77,6 +78,11 @@ int main() {
     frame.overlay = 81; CHECK(within(frames(bar, 1, black), 3, 70, 199, 217));
     frame.page = 14; CHECK(!frames(bar, 9 * settled, full).n);
     frame.page = 81; CHECK(!frames(bar, 2 * settled, black).n);
+    // An installed machine's screen: the corner too; crossed by its drawing, or full, on a ground of its own.
+    frame.page = 82; CHECK(within(frames(bar, settled + 1, black), 3, 70, 199, 217));
+    CHECK(within(frames(bar, 1, crossed), 2, 72, 198, 217));
+    frame.page = 255; CHECK(!frames(bar, settled, full).n && within(frames(bar, 2 * settled, full), 2, 72, 198, 217));
+    frame.overlay = 20; CHECK(!frames(bar, 9 * settled, full).n); frame.overlay = 81;
     frame.page = 15, frame.bars = 0; CHECK(!frames(bar, 2 * settled, black).n);
     // Nothing moves as the bars go by: the ring's pixels are the same at bar 1 and 64.
     frame.page = 13, frame.bars = 64, frame.bar = 1; frames(bar, 1, black); keep();
